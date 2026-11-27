@@ -1,0 +1,91 @@
+name: D1 extra evaluation (teacher-free, final flights)
+
+# Additional controllers on the flights of the final evaluation (experiments/d1_extra_eval.m):
+# feed-forward and analytic wind-compensation baselines, gate and feature ablations of the
+# student, measurement noise. Wind data are downloaded inside the job, never uploaded.
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Chain seed
+        required: true
+        type: string
+      run:
+        description: DAgger run id (its artifact holds the student and DAgger state files)
+        required: true
+        type: string
+      suffix:
+        description: Student suffix (_iter0100 | _best100)
+        required: true
+        type: string
+      noise:
+        description: Measurement-noise scales (comma list)
+        required: false
+        default: "0,0.5,1,2"
+        type: string
+      conds:
+        description: JSON array of conditions
+        required: false
+        default: '["train","ood"]'
+        type: string
+
+jobs:
+  extra:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        cond: ${{ fromJSON(inputs.conds) }}
+    env:
+      D1_SEED: ${{ inputs.seed }}
+      D1_COND: ${{ matrix.cond }}
+      D1_TAG: c${{ inputs.seed }}${{ inputs.suffix }}
+      D1_NOISE: ${{ inputs.noise }}
+      D1_WORKERS: "4"
+      D1_STUDENT: ${{ github.workspace }}/ckpt/student_seed${{ inputs.seed }}${{ inputs.suffix }}.mat
+      D1_DAGGER: ${{ github.workspace }}/ckpt/dagger_seed${{ inputs.seed }}${{ inputs.suffix }}.mat
+      D1_WIND_DIR: ${{ github.workspace }}/wind/series
+      D1_OUT: ${{ github.workspace }}/results/extra_eval
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download chain files
+        uses: actions/download-artifact@v4
+        with:
+          name: d1-joint-ckpt-seed${{ inputs.seed }}-${{ inputs.run }}
+          path: ckpt
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.run }}
+      - name: Fetch real-wind data and build force series (not redistributed)
+        run: bash tools/wind/fetch_wind.sh
+      - name: Set up MATLAB
+        uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2024a
+          products: >-
+            Deep_Learning_Toolbox
+            Control_System_Toolbox
+            Model_Predictive_Control_Toolbox
+            Statistics_and_Machine_Learning_Toolbox
+            Parallel_Computing_Toolbox
+          cache: true
+      - name: Run extra evaluation (${{ matrix.cond }})
+        timeout-minutes: 330
+        uses: matlab-actions/run-command@v3
+        with:
+          command: addpath(genpath('src')); addpath('configs'); addpath('experiments'); d1_extra_eval;
+      - name: Tables
+        if: always()
+        run: |
+          python3 -m pip install --quiet pandas numpy
+          python3 tools/rerun/analyze_extra.py results/extra_eval | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-extra-eval-${{ matrix.cond }}-c${{ inputs.seed }}${{ inputs.suffix }}-${{ github.run_id }}
+          path: results/extra_eval/
+          if-no-files-found: warn
+          retention-days: 30

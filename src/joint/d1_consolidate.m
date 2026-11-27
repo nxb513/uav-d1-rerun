@@ -31,8 +31,11 @@ for ci = 1:numel(sel)
     if cfg.windOn, ds = d1_sample_wind(cfg, T); else, ds = []; end
     R = d1_fly_student(stu, [], kase.Xref, kase.Uref, ds, theta, lqr, cfg, 'alpha1');
     pe = d1_track_err(R.X, R.Xr);                     % capped, diverged step = 5 m
-    for k = H:T
-        E20 = sqrt(mean(pe(k-H+1:k).^2));
+    % RERUN FIX 2: psi(:,k) is computed at the state BEFORE step k and pe(j) is the error of
+    % the state AFTER step j, so the past H errors known at step k are pe(k-H:k-1). The
+    % earlier code used pe(k-H+1:k), i.e. it included the error one step in the future.
+    for k = H+1:T
+        E20 = sqrt(mean(pe(k-H:k-1).^2));
         XS(:,end+1) = R.psi(:,k); yS(end+1) = exp(-(E20/cfg.epsP)^2); %#ok<AGROW>
     end
 end

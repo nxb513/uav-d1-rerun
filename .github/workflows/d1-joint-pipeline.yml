@@ -121,6 +121,15 @@ on:
         required: false
         default: ""
         type: string
+      auto:
+        description: "1 = continue the chain on GitHub (tools/ci/chain_next.sh): resume until stop_iter, then DAgger (_iter<stop> and _best100), then final and extra evaluation. ONE seed per run."
+        required: false
+        default: "0"
+        type: string
+
+permissions:
+  contents: read
+  actions: write
 
 jobs:
   joint:
@@ -234,7 +243,8 @@ jobs:
             setenv('ACADOS_INSTALL_DIR',getenv('ACADOS_INSTALL_DIR'));
             addpath(getenv('CASADI_DIR'));
             addpath(fullfile(getenv('ACADOS_INSTALL_DIR'),'interfaces','acados_matlab_octave'));
-            addpath(genpath('src')); addpath('configs'); addpath('experiments');
+            addpath(genpath('src')); addpath('configs'); addpath('experiments'); addpath('tools/rerun');
+            d1_prepare_variant;
             run_d1_joint_pipeline;
 
       - name: Show hang watchdog log
@@ -249,3 +259,24 @@ jobs:
           path: results/d1_joint/seed${{ matrix.seed }}/
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Continue the chain (auto)
+        if: ${{ success() && inputs.auto == '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+          SEED: ${{ matrix.seed }}
+          IN_WALL: ${{ inputs.wall_seconds }}
+          IN_STEPS: ${{ inputs.steps }}
+          IN_CASES: ${{ inputs.cases_per_eval }}
+          IN_SOLVER: ${{ inputs.solver }}
+          IN_RQR: ${{ inputs.random_qr }}
+          IN_STOP_ITER: ${{ inputs.stop_iter }}
+          IN_WIND: ${{ inputs.wind }}
+          IN_CKPT_EVERY: ${{ inputs.ckpt_every }}
+          IN_WORKERS: ${{ inputs.workers }}
+          IN_DAGGER: ${{ inputs.dagger }}
+          IN_SUFFIX: ${{ inputs.ckpt_suffix }}
+        run: bash tools/ci/chain_next.sh

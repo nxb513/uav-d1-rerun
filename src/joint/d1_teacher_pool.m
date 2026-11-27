@@ -17,10 +17,14 @@ if ~license('test', 'Distrib_Computing_Toolbox') || isempty(ver('parallel'))
 end
 p = gcp('nocreate');
 if isempty(p)
-    env = {'ACADOS_INSTALL_DIR', 'ACADOS_SOURCE_DIR', 'LD_LIBRARY_PATH', 'CASADI_DIR', 'ENV_RUN'};
+    env = {'ACADOS_INSTALL_DIR', 'ACADOS_SOURCE_DIR', 'LD_LIBRARY_PATH', 'CASADI_DIR', 'ENV_RUN', ...
+        'PATH', 'MW_MINGW64_LOC'};   % last two: local Windows run (acados DLLs, MinGW)
     env = env(~cellfun(@(v) isempty(getenv(v)), env));
     % the default profile allows one worker per PHYSICAL core; the CI runner has 4 vCPUs
     clu = parcluster('Processes'); clu.NumWorkers = max(clu.NumWorkers, cfg.nWorkers);
+    % local run: several chains start pools at the same time -> one job storage per working dir
+    js = fullfile(pwd, 'pool_jobs'); if ~isfolder(js), mkdir(js); end
+    clu.JobStorageLocation = js;
     p = parpool(clu, cfg.nWorkers, 'IdleTimeout', Inf, 'EnvironmentVariables', env);
 end
 nW = p.NumWorkers;
